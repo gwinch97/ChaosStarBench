@@ -99,7 +99,9 @@ if [ "$FAULT" = memhog ] || [ "$FAULT" = memhog_nn ]; then
     while sleep 20; do
       node=$(kubectl get pods -n "$NAMESPACE" -l app="$SVC-$RELEASE" -o jsonpath='{.items[0].spec.nodeName}' 2>/dev/null)
       [ -n "$node" ] || continue
-      if [ "$(timeout 20 docker exec "$node" sh -c 'pgrep -x memStress | wc -l' 2>/dev/null || echo 1)" -gt 0 ]; then
+      # live stressors only: killed ones linger as zombies (<defunct>) that pgrep would still count
+      live=$(timeout 20 docker exec "$node" sh -c "ps -eo stat=,comm= | awk '\$2==\"memStress\" && \$1 !~ /^Z/' | wc -l" 2>/dev/null || echo 1)
+      if [ "${live:-1}" -gt 0 ]; then
         misses=0
       else
         misses=$((misses + 1))
