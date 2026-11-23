@@ -42,11 +42,29 @@ def sub_sample_zeros(x):
     return x
 
 
-def align(values, step, duration):
+def align(values, step, duration, anchor="first"):
     """Value of the sample within step/2 of each grid point (grid relative to the series' first
-    timestamp), 0 if none; as dsbcorr.align_data."""
+    timestamp), 0 if none; as dsbcorr.align_data.
+    anchor="median": shift the grid onto the series' typical sample phase instead of its first
+    sample. If the first scrape happens to land ~step/2 away from the usual phase, every later
+    sample sits at a window edge and normal jitter leaves windows empty (zeros); this happened in
+    search_memhog_nn_sin_1 (11% zeros, first-sample offset 2.2-2.5 s) with complete raw data.
+    anchor="local": the same, but the typical phase is taken over a sliding window of ~10 min
+    (121 samples), so a one-off shift in scrape timing mid-run (search_memhog_nn_sin_1: 2.7 s,
+    45 min before the fault) is followed as well."""
     grid = np.arange(0, duration, step)
     rel = values[:, 0] - values[0, 0]
+
+    def circ_phase(x):
+        ang = 2 * np.pi * (x % step) / step
+        p = (np.arctan2(np.sin(ang).mean(), np.cos(ang).mean()) * step / (2 * np.pi)) % step
+        return p if p <= step / 2 else p - step
+
+    if anchor == "median":
+        rel = rel - circ_phase(rel)
+    elif anchor == "local":
+        half = 60
+        rel = rel - np.array([circ_phase(rel[max(0, i - half):i + half + 1]) for i in range(len(rel))])
     out = np.zeros(grid.size)
     for k, g in enumerate(grid):
         hit = np.where((rel >= g - step / 2) & (rel <= g + step / 2))[0]
@@ -55,7 +73,7 @@ def align(values, step, duration):
     return out
 
 
-def convert(run_dir, duration=7200, step=5):
+def convert(run_dir, duration=7200, step=5, anchor="first"):
     res = json.load(open(os.path.join(run_dir, "cpu_usage.json")))["data"]["result"]
     series = {}
     for r in res:
@@ -76,7 +94,7 @@ def convert(run_dir, duration=7200, step=5):
         inc = np.r_[0, np.diff(v[:, 1])]      # CPU-seconds since the previous scrape
         inc[inc < 0] = 0                      # counter reset (container restart)
         v[:, 1] = sub_sample_zeros(inc)
-        cols[pod] = align(v, step, duration)  # CPU-seconds per 5 s sample
+        cols[pod] = align(v, step, duration, anchor)  # CPU-seconds per 5 s sample
     base = {p: "-".join(p.split("-")[:-2]) for p in cols}
     counts = Counter(base.values())
     seen = defaultdict(int)
@@ -102,6 +120,7 @@ if __name__ == "__main__":
     p.add_argument("run_dir")
     p.add_argument("--duration", type=int, default=7200)
     p.add_argument("--step", type=int, default=5)
+    p.add_argument("--anchor", choices=["first", "median", "local"], default="first")
     a = p.parse_args()
-    df, t0 = convert(a.run_dir, a.duration, a.step)
+    df, t0 = convert(a.run_dir, a.duration, a.step, a.anchor)
     print(f"{a.run_dir}: {df.shape[1]} pods x {df.shape[0]} samples, first timestamp {t0}")

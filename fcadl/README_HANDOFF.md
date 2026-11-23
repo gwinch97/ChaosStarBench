@@ -94,6 +94,11 @@ Default `DATA_DIR=~/projects/hotel-data`.
      7.26 GiB, target CPU x5.9 pinned at its limit, only the stressor killed, fault removed in 1 s.
      Target RSS median 2.6 GiB (sawtooth 0.01-6.25) vs ~6.1 GiB in Social Network, so the squeeze on
      neighbours comes in waves rather than being sustained.
+   - Conversion: `make_dataset.py --anchor local` aligns each pod's 5 s grid on its typical scrape
+     phase (sliding ~10 min) instead of its first sample. Used only for `search_memhog_nn_sin_1`,
+     whose scrape timing shifted 2.7 s mid-run: first-sample anchoring left 11.3% empty windows
+     (zeros) with complete raw data; local anchoring 0.19%. On clean datasets both give the same
+     CSV. Original kept as `cpu_usage_firstanchor.csv` in that folder.
    - `remove_fault.sh` removes every fault: normal delete with a 90 s timeout, then kills stressors
      on the nodes directly and clears the fault's finalizers if Chaos Mesh is stuck.
    - Superseded memhog runs (95% without swap; 400MiB) are in `~/projects/hotel-data-memhog-broken`.
