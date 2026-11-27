@@ -52,7 +52,7 @@ bash ./allow_swap.sh
 ensure_pf() {  # ensure_pf LOCAL_PORT NAMESPACE SERVICE REMOTE_PORT
   curl -s -o /dev/null -m 5 "http://localhost:$1/" && return 0
   echo "port-forward to $3 not answering, restarting $(date +%T)"
-  pkill -f "port-forward -n $2 svc/$3 " 2>/dev/null
+  pkill -f "port-forward -n $2 svc/$3 " 2>/dev/null || true   # nothing to kill is fine (set -e)
   nohup kubectl port-forward -n "$2" "svc/$3" "$1:$4" >>"/tmp/pf-$3.log" 2>&1 &
   sleep 5
 }
