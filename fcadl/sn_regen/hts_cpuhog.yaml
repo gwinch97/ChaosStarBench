@@ -1,0 +1,22 @@
+# Reconstructed manifest for the Social Network hts_cpuhog runs. The surviving
+# socialNetwork/experiments/chaos-experiments/cpuhogchaos/hts_cpuhog.yaml was edited after the data
+# was collected (it targets user-timeline-service). Same pattern as the other cpuhog manifests
+# (one pod, 2 workers at 100%, 3600 s); the published hts_cpuhog_sin_1-3 show home-timeline-service
+# pinned at its 100m limit, consistent with this.
+kind: StressChaos
+apiVersion: chaos-mesh.org/v1alpha1
+metadata:
+  namespace: socialnetwork
+  name: hts-cpuhog
+spec:
+  selector:
+    namespaces:
+      - socialnetwork
+    labelSelectors:
+      app: home-timeline-service
+  mode: one
+  stressors:
+    cpu:
+      workers: 2
+      load: 100
+  duration: 3600s
