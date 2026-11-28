@@ -40,6 +40,8 @@ CHART_DIR=$(mktemp -d)
 git -C "$REPO" archive "$SN_COMMIT" socialNetwork/helm-chart | tar -x -C "$CHART_DIR"
 CHART="$CHART_DIR/socialNetwork/helm-chart/socialnetwork"
 
+# SKIP_SETUP=1: reuse a cluster this script has just built (e.g. after a failure in the pod wait)
+if [ "${SKIP_SETUP:-0}" != 1 ]; then
 echo "----- CLUSTER (as socialNetwork/k8startup.sh 2 8000 5 1) -----"
 minikube delete || true
 minikube start --kubernetes-version=v1.28.6 --driver=docker --cpus=2 --memory=8000 --nodes=5 \
@@ -118,10 +120,18 @@ helm install chaos-mesh "$REPO/chaos-mesh" -n chaos-mesh --set dashboard.securit
 minikube cp "$REPO/socialNetwork/k8install_chaosd.sh" minikube:/home/docker/k8install_chaosd.sh
 minikube ssh -- "bash ./k8install_chaosd.sh" || true
 kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/releases/latest/download/components.yaml || true
+else
+  echo "----- SKIP_SETUP=1: reusing the cluster built by the previous attempt -----"
+fi
 
 echo "----- WAIT FOR PODS -----"
+# re-list the pods on every try: the patches above replace some pods, and 'kubectl wait --all'
+# on a fixed list fails with NotFound when a listed pod disappears
 for ns in socialnetwork prometheus chaos-mesh; do
-  kubectl wait --for=condition=Ready pods --all -n "$ns" --timeout=1500s
+  for try in $(seq 1 25); do
+    kubectl wait --for=condition=Ready pods --all -n "$ns" --timeout=60s >/dev/null 2>&1 && { echo "$ns: all pods ready"; break; }
+    [ "$try" = 25 ] && { echo "ABORT: pods in $ns not ready after 25 min:"; kubectl get pods -n "$ns" | grep -v Running; exit 1; }
+  done
 done
 
 ensure_pf() {  # LOCAL_PORT NAMESPACE SERVICE REMOTE_PORT
