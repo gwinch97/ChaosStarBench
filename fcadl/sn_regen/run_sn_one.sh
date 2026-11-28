@@ -88,6 +88,11 @@ YAML
 echo "----- SOCIAL NETWORK (chart $SN_COMMIT), PROMETHEUS, CHAOS MESH -----"
 kubectl create namespace socialnetwork
 helm install socialnetwork "$CHART" -n socialnetwork
+# Bitnami removed its free images from Docker Hub in 2025 (moved to bitnamilegacy/, same tags), so
+# the chart's Elasticsearch (Jaeger trace storage) could not pull docker.io/bitnami/os-shell and
+# docker.io/bitnami/elasticsearch. Point its StatefulSets at the identical legacy images.
+kubectl get sts -n socialnetwork -o yaml | sed 's#docker.io/bitnami/#docker.io/bitnamilegacy/#g' | kubectl apply -f - >/dev/null
+kubectl delete pod -n socialnetwork -l app.kubernetes.io/name=elasticsearch --wait=false || true
 kubectl create configmap jaeger-sampling-strategy -n socialnetwork --from-file="$REPO/jaeger/sampling-strategy.json"
 kubectl create namespace prometheus
 helm install prometheus "$REPO/prometheus" -n prometheus
