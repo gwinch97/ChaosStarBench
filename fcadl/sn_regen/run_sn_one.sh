@@ -93,6 +93,14 @@ helm install socialnetwork "$CHART" -n socialnetwork
 # docker.io/bitnami/elasticsearch. Point its StatefulSets at the identical legacy images.
 kubectl get sts -n socialnetwork -o yaml | sed 's#docker.io/bitnami/#docker.io/bitnamilegacy/#g' | kubectl apply -f - >/dev/null
 kubectl delete pod -n socialnetwork -l app.kubernetes.io/name=elasticsearch --wait=false || true
+# pods created just before the patch keep the old image, and a StatefulSet does not replace a pod
+# that is not Ready: keep deleting any Elasticsearch pod still on docker.io/bitnami/ for ~2 min
+for i in $(seq 1 12); do
+  sleep 10
+  old=$(kubectl get pods -n socialnetwork -l app.kubernetes.io/name=elasticsearch \
+        -o jsonpath='{range .items[*]}{.metadata.name} {.spec.initContainers[0].image}{"\n"}{end}' | awk '$2 ~ /docker.io\/bitnami\// {print $1}')
+  [ -n "$old" ] && kubectl delete pod -n socialnetwork $old --wait=false || true
+done
 # The 4c82243 chart pins nginx-thrift and media-frontend to the control-plane node and lets them
 # tolerate a 'monitoring' taint; the control plane here carries the standard control-plane taint
 # (which Prometheus, whose volume lives there, tolerates). Add that toleration to these two so the
