@@ -93,6 +93,15 @@ helm install socialnetwork "$CHART" -n socialnetwork
 # docker.io/bitnami/elasticsearch. Point its StatefulSets at the identical legacy images.
 kubectl get sts -n socialnetwork -o yaml | sed 's#docker.io/bitnami/#docker.io/bitnamilegacy/#g' | kubectl apply -f - >/dev/null
 kubectl delete pod -n socialnetwork -l app.kubernetes.io/name=elasticsearch --wait=false || true
+# The 4c82243 chart pins nginx-thrift and media-frontend to the control-plane node and lets them
+# tolerate a 'monitoring' taint; the control plane here carries the standard control-plane taint
+# (which Prometheus, whose volume lives there, tolerates). Add that toleration to these two so the
+# placement matches the published data: nginx-thrift + media-frontend on minikube, every other
+# socialnetwork pod on the workers (deployment.csv of hts_cpuhog_sin_1 / cp_cpuhog_sin_2).
+for d in nginx-thrift media-frontend; do
+  kubectl patch deploy "$d" -n socialnetwork --type=json \
+    -p='[{"op":"add","path":"/spec/template/spec/tolerations/-","value":{"key":"node-role.kubernetes.io/control-plane","operator":"Exists","effect":"NoSchedule"}}]'
+done
 kubectl create configmap jaeger-sampling-strategy -n socialnetwork --from-file="$REPO/jaeger/sampling-strategy.json"
 kubectl create namespace prometheus
 helm install prometheus "$REPO/prometheus" -n prometheus
